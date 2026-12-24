@@ -362,6 +362,7 @@
   }
 
   const icons = new Set(MC.ITEMS);
+  const iconPath = id => `assets/faithful/item/${id}.png`;
   function drawPreview() {
     const item = Command.cleanItem(state.item);
     const itemName = MC.titleCase(item.replace(/^.*:/, '')) || 'Item';
@@ -381,7 +382,7 @@
     const bracket = t => styled(t, rarityColor, state.name.text ? ['italic'] : []);
     $('chat').replaceChildren(styled(`Gave ${state.count || 1} `, '#FFFFFF'), bracket('['), ...name(), bracket(']'), styled(` to ${player}`, '#FFFFFF'));
 
-    const image = icons.has(item) && `assets/faithful/item/${item}.png`;
+    const image = icons.has(item) && iconPath(item);
     const glint = ench.length > 0 || MC.ALWAYS_GLINT.has(item);
     const slot = $('slot');
     const key = `${item}|${glint}`;
@@ -461,7 +462,13 @@
     drawName(); drawLore(); syncEnchantments(); refresh();
   }
 
-  $('items').append(...MC.ITEMS.map(id => h('option', { value: id }, MC.titleCase(id))));
+  combobox($('item'), MC.ITEMS.map(id => ({ value: id, label: MC.titleCase(id), icon: iconPath(id) })), {
+    emptyText: 'Not in the list, but any valid item ID works.',
+  });
+  combobox($('target'), [
+    { value: '@p', label: 'Nearest player' }, { value: '@s', label: 'Yourself' },
+    { value: '@a', label: 'Everyone' }, { value: '@r', label: 'Random player' },
+  ], { emptyText: 'Any player name works.' });
   $('item').addEventListener('input', e => { state.item = e.target.value; syncEnchantments(); refresh(); });
   $('target').addEventListener('input', e => { state.target = e.target.value; refresh(); });
   $('count').addEventListener('input', e => { state.count = Number(e.target.value); refresh(); });

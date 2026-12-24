@@ -22,12 +22,14 @@
       <section class="panel" aria-labelledby="h-item">
         <h2 id="h-item">Item</h2>
         <div class="fields">
-          <label class="field wide">Item ID
-            <input id="item" list="items" autocomplete="off" spellcheck="false" autocapitalize="none">
-          </label>
-          <label class="field">Give to
-            <input id="target" list="targets" autocomplete="off" spellcheck="false" autocapitalize="none">
-          </label>
+          <div class="field wide">
+            <label for="item">Item ID</label>
+            <input id="item" autocomplete="off" spellcheck="false" autocapitalize="none">
+          </div>
+          <div class="field">
+            <label for="target">Give to</label>
+            <input id="target" autocomplete="off" spellcheck="false" autocapitalize="none">
+          </div>
           <label class="field">Amount
             <input id="count" type="number" min="1" step="1" inputmode="numeric">
           </label>
@@ -47,13 +49,6 @@
             </select>
           </label>
         </div>
-        <datalist id="items"></datalist>
-        <datalist id="targets">
-          <option value="@p">Nearest player</option>
-          <option value="@s">Yourself</option>
-          <option value="@a">Everyone</option>
-          <option value="@r">Random player</option>
-        </datalist>
       </section>
 
       <section class="panel" aria-labelledby="h-name">
@@ -115,6 +110,7 @@
   <script src="js/data.js"></script>
   <script src="js/command.js"></script>
   <script src="js/landscape.js"></script>
+  <script src="js/combobox.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
