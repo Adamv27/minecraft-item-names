@@ -58,6 +58,7 @@ button { cursor: pointer; }
 .btn.primary, .toggle[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 .btn.primary { box-shadow: inset 2px 2px 0 var(--accent-hi), inset -2px -2px 0 var(--accent-lo); padding-inline: 20px; }
 .toggle[aria-pressed="true"] { box-shadow: inset 2px 2px 0 var(--accent-lo); }
+.toggle[aria-pressed="mixed"] { background: linear-gradient(135deg, var(--accent) 0 30%, var(--button) 30%); }
 .toggle { min-width: 40px; padding: 6px 9px; }
 
 input:not([type]), input[type="text"], input[type="number"], select { width: 100%; min-height: 40px; padding: 6px 10px; background: var(--field); border: 2px solid var(--edge); }
@@ -90,9 +91,13 @@ input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var
 .stop button { min-width: 28px; margin-left: -2px; padding: 0; min-height: 40px; }
 .preset { display: inline-flex; align-items: center; gap: 8px; }
 .preset i { width: 34px; height: 12px; border: 1px solid var(--edge); }
-.tiles { display: flex; flex-wrap: wrap; gap: 3px; padding: 8px; background: #160A18; border: 2px solid var(--edge); touch-action: pan-y; }
-.tile { min-width: 30px; height: 36px; padding: 0 4px; font: 18px/1 Monocraft, monospace; background: #2B1B30; border: 1px solid #4A3350; user-select: none; }
-.tile:hover { border-color: #FFF; }
+.strip { display: grid; gap: 6px; }
+.strip-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; }
+.tiles { --px: 2px; display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; background: #160A18; border: 2px solid var(--edge); touch-action: pan-y; }
+.tile { min-width: 30px; height: 36px; padding: 0 4px; background: #2B1B30; border: 2px solid #4A3350; user-select: none; }
+.tile:hover { border-color: #A58BB0; }
+.tile[aria-pressed="true"] { background: #5B4366; border-color: #FFF; }
+.tile:has(.obfuscated) { background-image: repeating-linear-gradient(45deg, #FFFFFF2E 0 2px, transparent 2px 6px); }
 .hint { font-size: 14px; color: var(--muted); }
 
 .lore-list { display: grid; gap: 14px; }

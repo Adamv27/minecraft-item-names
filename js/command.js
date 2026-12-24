@@ -2,7 +2,7 @@
 const Command = (() => {
   const CHAT_LIMIT = 256;
   const BLOCK_LIMIT = 32500;
-  const FORMATS = ['bold', 'underlined', 'strikethrough', 'obfuscated'];
+  const FORMATS = ['italic', 'bold', 'underlined', 'strikethrough', 'obfuscated'];
   const NAME_BY_HEX = Object.fromEntries(Object.entries(MC.COLORS).map(([n, h]) => [h, n]));
 
   // Split by what a reader sees as one letter, so emoji and accents stay whole.
@@ -33,33 +33,45 @@ const Command = (() => {
     }
   }
 
-  // Neighbouring letters of the same color share a run.
+  // Active formats per letter, e.g. [['bold'], ['bold', 'italic']]. Letters without their own
+  // entry in `marks` use the line's formats.
+  function letterFormats(line) {
+    return letters(line.text).map((_, i) => FORMATS.filter(f => (line.marks?.[i] ? line.marks[i].includes(f) : line[f])));
+  }
+
+  const sameFormats = (a, b) => a.formats.join() === b.formats.join();
+
+  // Neighbouring letters with the same color and formats share a run.
   function runs(line) {
     const colors = letterColors(line);
+    const formats = letterFormats(line);
     const out = [];
-    letters(line.text).forEach((ch, i) => {
+    letters(line.text).forEach((text, i) => {
+      const run = { text, color: colors[i], formats: formats[i] };
       const last = out.at(-1);
-      if (last && last.color === colors[i]) last.text += ch;
-      else out.push({ text: ch, color: colors[i] });
+      if (last && last.color === run.color && sameFormats(last, run)) last.text += text;
+      else out.push(run);
     });
     return out;
   }
 
-  // Spaces have no visible color unless a line is drawn through them.
-  function foldSpaces(list, line) {
-    if (line.underlined || line.strikethrough) return list;
+  // A space only shows its formatting through lines drawn across it, or bold making it wider.
+  // Otherwise it can join the run before it.
+  function foldSpaces(list) {
+    const look = run => ['bold', 'underlined', 'strikethrough'].filter(f => run.formats.includes(f)).join();
     const out = [];
     for (const run of list) {
       const last = out.at(-1);
-      if (last && (run.text.trim() === '' || run.color === last.color)) last.text += run.text;
+      const invisible = last && run.text.trim() === '' && look(run) === look(last) && !/line|strike/.test(look(run));
+      if (last && (invisible || (run.color === last.color && sameFormats(last, run)))) last.text += run.text;
       else out.push({ ...run });
     }
     return out;
   }
 
   function component(line, { short, json }) {
-    const list = short ? foldSpaces(runs(line), line) : runs(line);
-    if (!list.length) list.push({ text: '', color: null });
+    const list = short ? foldSpaces(runs(line)) : runs(line);
+    if (!list.length) list.push({ text: '', color: null, formats: FORMATS.filter(f => line[f]) });
     const key = k => (json ? `"${k}"` : k);
     const parts = list.map((run, i) => {
       const props = [`${key('text')}:${JSON.stringify(run.text)}`];
@@ -67,10 +79,13 @@ const Command = (() => {
         const value = line.mode === 'gradient' ? run.color : NAME_BY_HEX[run.color] || run.color;
         props.push(`${key('color')}:"${value}"`);
       }
-      // Later entries in a list inherit formatting from the first, so the short form states it once.
-      if (!short || i === 0) {
-        if (!short || !line.italic) props.push(`${key('italic')}:${line.italic}`);
-        for (const f of FORMATS) if (line[f]) props.push(`${key(f)}:true`);
+      // Entries after the first inherit its formatting, so anything it turns on has to be
+      // turned off again. The first inherits the game's own style, which is italic.
+      const inherited = i === 0 ? ['italic'] : list[0].formats;
+      for (const f of FORMATS) {
+        const on = run.formats.includes(f);
+        const spellOut = !short && (on || f === 'italic');
+        if (spellOut || on !== inherited.includes(f)) props.push(`${key(f)}:${on}`);
       }
       return `{${props.join(',')}}`;
     });
@@ -121,5 +136,5 @@ const Command = (() => {
     return base === 'common' || base === 'uncommon' ? 'rare' : 'epic';
   }
 
-  return { CHAT_LIMIT, BLOCK_LIMIT, letters, mix, letterColors, runs, build, problems, activeEnchantments, effectiveRarity, cleanItem };
+  return { CHAT_LIMIT, BLOCK_LIMIT, FORMATS, letters, mix, letterColors, letterFormats, runs, build, problems, activeEnchantments, effectiveRarity, cleanItem };
 })();

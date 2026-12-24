@@ -19,7 +19,9 @@
   // ---- State ---------------------------------------------------------------
   const newLine = props => ({
     text: '', mode: 'solid', solid: '#AAAAAA', stops: [...MC.GRADIENTS.Ember], letters: [],
-    bold: false, italic: false, underlined: false, strikethrough: false, obfuscated: false, ...props,
+    bold: false, italic: false, underlined: false, strikethrough: false, obfuscated: false,
+    marks: [], // formats per letter; see Command.letterFormats
+    ...props,
   });
   const defaults = () => ({
     item: 'diamond_sword', target: '@p', count: 1, rarity: 'epic', version: 'modern', short: false, showAll: false,
@@ -50,8 +52,11 @@
 
   function lineEditor(line, { label, placeholder, defaultLabel, defaultColor, collapsible, actions }) {
     const panel = h('div', { class: 'color-panel' });
-    let brush = '#FF5555';
-    const changed = () => { updateChip(); refresh(); };
+    const selected = new Set(); // letter positions; empty means the whole line
+    let chars = Command.letters(line.text);
+    let syncPicker = null;
+    const targets = () => (selected.size ? [...selected].sort((a, b) => a - b) : chars.map((_, i) => i));
+    const changed = () => { updateChip(); updateTiles(); refresh(); };
 
     const chip = h('i');
     const updateChip = () => {
@@ -62,16 +67,114 @@
 
     const text = h('input', {
       type: 'text', value: line.text, placeholder, 'aria-label': label, autocomplete: 'off',
-      oninput: () => { line.text = text.value; if (line.mode === 'letters') drawPanel(); changed(); },
+      oninput: () => { editText(); changed(); },
+      onselect: () => selectFromText(),
+      onkeyup: () => selectFromText(),
+      onpointerup: () => setTimeout(selectFromText), // the browser collapses a selection after this event
     });
 
-    const formats = h('div', { class: 'formats', role: 'group', 'aria-label': 'Text style' }, ...FORMATS.map(([key, glyph, name]) => {
-      const b = h('button', {
-        type: 'button', class: `toggle f-${key}`, title: name, 'aria-label': name, 'aria-pressed': line[key],
-        onclick: () => { line[key] = !line[key]; b.setAttribute('aria-pressed', line[key]); refresh(); },
-      }, glyph);
-      return b;
-    }));
+    // Keep every letter's color and formats attached to it when text is added or removed mid-line.
+    function editText() {
+      const before = chars;
+      const after = Command.letters(text.value);
+      const pastCaret = Command.letters(text.value.slice(text.selectionEnd)).length;
+      const shortest = Math.min(before.length, after.length);
+      let end = 0, start = 0;
+      while (end < Math.min(shortest, pastCaret) && before.at(-1 - end) === after.at(-1 - end)) end++;
+      while (start < shortest - end && before[start] === after[start]) start++;
+      const added = after.length - end - start;
+      const splice = (list, fallback) => {
+        const like = list[start - 1] ?? list[before.length - end] ?? list[0] ?? fallback;
+        list.splice(start, before.length - end - start, ...Array(added).fill(like));
+        return list;
+      };
+      line.marks = splice(Command.letterFormats(line), Command.FORMATS.filter(f => line[f]));
+      if (line.mode === 'letters') line.letters = splice(Command.letterColors(line), line.letters.at(-1) || '#FFFFFF');
+      line.text = text.value;
+      chars = after;
+      selected.clear();
+      drawTiles();
+    }
+
+    // Highlighting part of the text box selects the same letters.
+    function selectFromText() {
+      const at = offset => Command.letters(text.value.slice(0, offset)).length;
+      selected.clear();
+      for (let i = at(text.selectionStart); i < at(text.selectionEnd); i++) selected.add(i);
+      updateTiles();
+    }
+
+    const formatButtons = FORMATS.map(([key, glyph, name]) => h('button', {
+      type: 'button', class: `toggle f-${key}`, title: name, 'aria-label': name, 'data-format': key,
+      onclick: () => {
+        const marks = Command.letterFormats(line);
+        const which = targets();
+        const on = which.length ? !which.every(i => marks[i].includes(key)) : !line[key];
+        which.forEach(i => { marks[i] = on ? [...marks[i], key] : marks[i].filter(f => f !== key); });
+        line.marks = marks;
+        if (which.length === chars.length) line[key] = on;
+        changed();
+      },
+    }, glyph));
+    const formats = h('div', { class: 'formats', role: 'group', 'aria-label': 'Text style' }, ...formatButtons);
+
+    // Letter tiles: click or drag to choose which letters the style and color controls act on.
+    let dragSelects = true;
+    const setSelected = (tile, on) => {
+      const i = Number(tile.dataset.i);
+      if (selected.has(i) === on) return;
+      if (on) selected.add(i); else selected.delete(i);
+      updateTiles();
+    };
+    const tiles = h('div', {
+      class: 'tiles mc', role: 'group', 'aria-label': 'Select letters',
+      onpointerdown: e => {
+        const tile = e.target.closest('.tile');
+        if (!tile || e.button) return;
+        dragSelects = !selected.has(Number(tile.dataset.i));
+        setSelected(tile, dragSelects);
+      },
+      onpointermove: e => {
+        if (!(e.buttons & 1)) return;
+        const tile = document.elementFromPoint(e.clientX, e.clientY)?.closest('.tile');
+        if (tile && tiles.contains(tile)) setSelected(tile, dragSelects);
+      },
+      onclick: e => { // keyboard only; the pointer was handled above
+        const tile = e.target.closest('.tile');
+        if (tile && e.detail === 0) setSelected(tile, !selected.has(Number(tile.dataset.i)));
+      },
+    });
+    const status = h('span', { class: 'hint' });
+    const deselect = h('button', { type: 'button', class: 'btn small', onclick: () => { selected.clear(); updateTiles(); } }, 'Deselect');
+    const strip = h('div', { class: 'strip' }, tiles, h('div', { class: 'strip-foot' }, status, deselect));
+
+    function drawTiles() {
+      tiles.replaceChildren(...chars.map((ch, i) => h('button', {
+        type: 'button', class: 'tile', 'data-i': i, 'aria-label': `“${ch}”, letter ${i + 1}`,
+      }, h('span', {}, ch === ' ' ? '\u00A0' : ch))));
+      tiles.hidden = !chars.length;
+    }
+    function updateTiles() {
+      const colors = Command.letterColors(line);
+      const marks = Command.letterFormats(line);
+      [...tiles.children].forEach((tile, i) => {
+        const color = colors[i] || defaultColor();
+        tile.setAttribute('aria-pressed', selected.has(i));
+        tile.firstChild.className = marks[i].join(' ');
+        tile.firstChild.style.cssText = `--c:${color};--s:${shadow(color)}`;
+      });
+      const which = targets();
+      formatButtons.forEach(b => {
+        const key = b.dataset.format;
+        const count = which.filter(i => marks[i].includes(key)).length;
+        b.setAttribute('aria-pressed', !which.length ? line[key] : count === which.length ? true : count ? 'mixed' : false);
+      });
+      status.textContent = !chars.length ? 'Type some text to style its letters.'
+        : selected.size ? `${selected.size} of ${chars.length} letters selected`
+        : 'Click or drag across letters to style only those.';
+      deselect.hidden = !selected.size;
+      syncPicker?.();
+    }
 
     const modes = h('div', { class: 'modes', role: 'group', 'aria-label': 'Color type' });
     [['gradient', 'Gradient'], ['solid', 'One color'], ['letters', 'Per letter'], ['none', defaultLabel]].forEach(([mode, name]) => {
@@ -86,7 +189,7 @@
       }, name));
     });
 
-    // Swatches + picker + hex box, used for both a single color and the brush.
+    // Swatches + picker + hex box, used for one color and for selected letters.
     function colorPicker(get, set) {
       const swatches = Object.entries(MC.COLORS).map(([name, hex]) => h('button', {
         type: 'button', class: 'swatch', style: `background:${hex}`, title: MC.titleCase(name), 'aria-label': MC.titleCase(name),
@@ -109,6 +212,7 @@
       }
       function pick(color, typing) { set(color); sync(typing); }
       sync();
+      syncPicker = () => { if (document.activeElement !== hex) sync(); };
       return [h('div', { class: 'swatches' }, ...swatches), h('div', { class: 'row' }, picker, hex)];
     }
 
@@ -138,48 +242,39 @@
     }
 
     function lettersPanel() {
-      const chars = Command.letters(line.text);
-      if (!chars.length) return [h('p', { class: 'hint' }, 'Type some text first, then color each letter here.')];
-      line.letters = Command.letterColors(line); // fill in colors for newly typed letters
-      const paint = tile => {
-        const i = Number(tile.dataset.i);
-        if (line.letters[i] === brush) return;
-        line.letters[i] = brush; tile.style.color = brush; changed();
-      };
-      const tiles = h('div', {
-        class: 'tiles', role: 'group', 'aria-label': 'Letters',
-        onpointermove: e => {
-          if (!e.buttons) return;
-          const tile = document.elementFromPoint(e.clientX, e.clientY)?.closest('.tile');
-          if (tile && tiles.contains(tile)) paint(tile);
-        },
-      }, ...chars.map((ch, i) => h('button', {
-        type: 'button', class: 'tile', 'data-i': i, style: `color:${line.letters[i]}`, 'aria-label': `Color “${ch}”, letter ${i + 1}`,
-        onpointerdown: e => paint(e.currentTarget), onclick: e => paint(e.currentTarget),
-      }, ch === ' ' ? '\u00A0' : ch)));
-      return [h('p', { class: 'hint' }, 'Pick a color, then click or drag across letters.'), tiles, ...colorPicker(() => brush, c => { brush = c; })];
+      return [
+        h('p', { class: 'hint' }, 'Colors the selected letters, or all of them if none are selected.'),
+        ...colorPicker(() => Command.letterColors(line)[targets()[0]] || '#FFFFFF', color => {
+          line.letters = Command.letterColors(line);
+          targets().forEach(i => { line.letters[i] = color; });
+          changed();
+        }),
+      ];
     }
 
     function drawPanel() {
       modes.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === line.mode));
+      syncPicker = null;
       const body = line.mode === 'gradient' ? gradientPanel()
         : line.mode === 'letters' ? lettersPanel()
         : line.mode === 'solid' ? colorPicker(() => line.solid, c => { line.solid = c; changed(); }) : [];
       panel.replaceChildren(modes, ...body);
     }
-    drawPanel(); updateChip();
+    drawTiles(); drawPanel(); updateChip(); updateTiles();
 
     const tools = h('div', { class: 'row' }, formats);
     if (collapsible) {
-      panel.hidden = true;
+      panel.hidden = strip.hidden = true;
       const toggle = h('button', {
         type: 'button', class: 'btn color-btn', 'aria-expanded': false,
-        onclick: () => { panel.hidden = !panel.hidden; toggle.setAttribute('aria-expanded', !panel.hidden); },
-      }, chip, 'Color');
+        onclick: () => { panel.hidden = strip.hidden = !panel.hidden; toggle.setAttribute('aria-expanded', !panel.hidden); },
+      }, chip, 'Letters & color');
       tools.append(toggle);
     }
     if (actions) tools.append(h('div', { class: 'push' }, ...actions));
-    return h('div', { class: 'line' }, text, tools, panel);
+    const root = h('div', { class: 'line' }, text, strip, tools, panel);
+    root.sync = updateTiles;
+    return root;
   }
 
   function drawName() {
@@ -255,11 +350,10 @@
   // ---- Preview -------------------------------------------------------------------
   const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
   const shadow = hex => `#${[1, 3, 5].map(i => Math.floor(parseInt(hex.slice(i, i + 2), 16) / 4).toString(16).padStart(2, '0')).join('')}`;
-  const styled = (text, color, format = {}) => {
-    const classes = ['bold', 'italic', 'underlined', 'strikethrough', 'obfuscated'].filter(f => format[f]);
-    return h('span', { class: classes.join(' '), style: `--c:${color};--s:${shadow(color)}` }, text);
+  const styled = (text, color, formats = []) => {
+    return h('span', { class: formats.join(' '), style: `--c:${color};--s:${shadow(color)}` }, text);
   };
-  const styledLine = (line, fallback) => Command.runs(line).map(r => styled(r.text, r.color || fallback, line));
+  const styledLine = (line, fallback) => Command.runs(line).map(r => styled(r.text, r.color || fallback, r.formats));
 
   function enchantmentText(id) {
     const e = MC.ENCH_BY_ID[id], level = state.ench[id];
@@ -283,7 +377,7 @@
     tip.setAttribute('aria-label', `Tooltip: ${[state.name.text || itemName, ...ench.map(enchantmentText), ...state.lore.map(l => l.text)].join('. ')}`);
 
     const player = /^\w+$/.test(state.target.trim()) ? state.target.trim() : 'Steve';
-    const bracket = t => styled(t, rarityColor, { italic: !!state.name.text });
+    const bracket = t => styled(t, rarityColor, state.name.text ? ['italic'] : []);
     $('chat').replaceChildren(styled(`Gave ${state.count || 1} `, '#FFFFFF'), bracket('['), ...name(), bracket(']'), styled(` to ${player}`, '#FFFFFF'));
 
     const image = Sprites.draw(item);
@@ -310,7 +404,7 @@
 
   const SCRAMBLE = 'ABCDEFGHJKLMNOPQRSTUVWXYZabcdeghjkmnopqrsuvwxyz0123456789#$%&?';
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    setInterval(() => document.querySelectorAll('.mc .obfuscated').forEach(el => {
+    setInterval(() => document.querySelectorAll('.tip .obfuscated, .chat .obfuscated').forEach(el => {
       el.textContent = Array.from(el.textContent, c => (c === ' ' ? c : SCRAMBLE[Math.random() * SCRAMBLE.length | 0])).join('');
     }), 60);
   }
@@ -352,7 +446,11 @@
     copy.timer = setTimeout(() => { button.textContent = 'Copy command'; }, 1800);
   }
 
-  function refresh() { drawPreview(); drawCommand(); save(); }
+  function refresh() {
+    drawPreview(); drawCommand(); save();
+    // The name can use the rarity color, which other controls change.
+    if (state.name.mode === 'none') $('name-editor').firstElementChild.sync();
+  }
 
   // ---- Wiring ------------------------------------------------------------------------
   function drawAll() {
@@ -373,7 +471,7 @@
   $('show-all').addEventListener('change', save);
   $('clear-ench').addEventListener('click', () => { state.ench = {}; syncEnchantments(); refresh(); });
   $('add-lore').addEventListener('click', () => {
-    const { text, letters, ...style } = state.lore.at(-1) || { italic: true };
+    const { text, letters, marks, ...style } = state.lore.at(-1) || { italic: true };
     state.lore.push(newLine(structuredClone(style)));
     drawLore(); refresh();
     $('lore-editor').lastElementChild.querySelector('input').focus();
