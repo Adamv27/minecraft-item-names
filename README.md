@@ -1,1 +1,1 @@
-# minecraft-item-names
+Minecraft custom item name generator
