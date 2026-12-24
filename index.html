@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Item Name Forge: Minecraft /give generator</title>
+  <meta name="description" content="Build Minecraft Java /give commands with colored names, lore and enchantments, with a live tooltip preview.">
+  <link rel="preload" href="fonts/Monocraft.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>Item Name Forge</h1>
+      <p>Color a name, add enchantments, copy the <code>/give</code> command. For Java Edition.</p>
+    </div>
+    <button type="button" class="btn" id="reset">Start over</button>
+  </header>
+
+  <main class="layout">
+    <div class="form">
+      <section class="panel" aria-labelledby="h-item">
+        <h2 id="h-item">Item</h2>
+        <div class="fields">
+          <label class="field wide">Item ID
+            <input id="item" list="items" autocomplete="off" spellcheck="false" autocapitalize="none">
+          </label>
+          <label class="field">Give to
+            <input id="target" list="targets" autocomplete="off" spellcheck="false" autocapitalize="none">
+          </label>
+          <label class="field">Amount
+            <input id="count" type="number" min="1" step="1" inputmode="numeric">
+          </label>
+          <label class="field">Rarity
+            <select id="rarity">
+              <option value="">Item’s own</option>
+              <option value="common">Common</option>
+              <option value="uncommon">Uncommon</option>
+              <option value="rare">Rare</option>
+              <option value="epic">Epic</option>
+            </select>
+          </label>
+          <label class="field">Game version
+            <select id="version">
+              <option value="modern">1.21.5 or newer</option>
+              <option value="legacy">1.20.5 to 1.21.4</option>
+            </select>
+          </label>
+        </div>
+        <datalist id="items"></datalist>
+        <datalist id="targets">
+          <option value="@p">Nearest player</option>
+          <option value="@s">Yourself</option>
+          <option value="@a">Everyone</option>
+          <option value="@r">Random player</option>
+        </datalist>
+      </section>
+
+      <section class="panel" aria-labelledby="h-name">
+        <h2 id="h-name">Name</h2>
+        <div id="name-editor"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="h-lore">
+        <h2 id="h-lore">Lore</h2>
+        <div id="lore-editor" class="lore-list"></div>
+        <button type="button" class="btn" id="add-lore">Add a line</button>
+      </section>
+
+      <section class="panel" aria-labelledby="h-ench">
+        <div class="panel-head">
+          <h2 id="h-ench">Enchantments</h2>
+          <button type="button" class="btn small" id="clear-ench">Clear</button>
+        </div>
+        <label class="check"><input type="checkbox" id="show-all"> <span>Show enchantments that don’t normally go on this item</span></label>
+        <ul id="ench-list" class="ench-list"></ul>
+        <p id="ench-note" class="note" hidden></p>
+      </section>
+    </div>
+
+    <aside class="output">
+      <section class="stage" aria-label="Preview">
+        <canvas id="landscape" aria-hidden="true"></canvas>
+        <div class="stage-body">
+          <div class="slot" id="slot" aria-hidden="true"></div>
+          <div class="tip-scroll"><div class="tip mc" id="tooltip" role="img"></div></div>
+        </div>
+        <div class="chat mc" id="chat" aria-hidden="true"></div>
+      </section>
+
+      <section class="panel command" aria-labelledby="h-cmd">
+        <div class="panel-head">
+          <h2 id="h-cmd">Command</h2>
+          <label class="check"><input type="checkbox" id="short"> <span>Shorten</span></label>
+        </div>
+        <pre id="command" tabindex="0" aria-label="Generated command"></pre>
+        <div class="copy-row">
+          <button type="button" class="btn primary" id="copy">Copy command</button>
+          <span id="length" class="muted"></span>
+        </div>
+        <div id="command-notes" aria-live="polite"></div>
+      </section>
+    </aside>
+  </main>
+
+  <footer>
+    Not affiliated with Mojang or Microsoft. The preview leaves out built-in stat lines such as attack damage.
+    Pixel font: <a href="https://github.com/IdreesInc/Monocraft">Monocraft</a> (OFL).
+  </footer>
+
+  <script src="js/data.js"></script>
+  <script src="js/command.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

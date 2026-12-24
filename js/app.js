@@ -1,0 +1,391 @@
+// UI: editors write into `state`, then refresh() redraws the preview and command.
+(() => {
+  const STORAGE_KEY = 'item-name-forge';
+  const $ = id => document.getElementById(id);
+
+  function h(tag, props = {}, ...children) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === 'class') el.className = v;
+      else if (k === 'style') el.style.cssText = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k in el && !k.startsWith('aria-')) el[k] = v;
+      else el.setAttribute(k, v);
+    }
+    el.append(...children);
+    return el;
+  }
+
+  // ---- State ---------------------------------------------------------------
+  const newLine = props => ({
+    text: '', mode: 'solid', solid: '#AAAAAA', stops: [...MC.GRADIENTS.Ember], letters: [],
+    bold: false, italic: false, underlined: false, strikethrough: false, obfuscated: false, ...props,
+  });
+  const defaults = () => ({
+    item: 'diamond_sword', target: '@p', count: 1, rarity: 'epic', version: 'modern', short: false, showAll: false,
+    name: newLine({ text: 'Sword', mode: 'gradient', solid: '#FFAA00', bold: true }),
+    lore: [newLine({ text: 'A legendary blade', italic: true }), newLine({ text: 'Forged in the Nether', italic: true })],
+    ench: { sharpness: 5, unbreaking: 3, mending: 1 },
+  });
+
+  function load() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      if (!saved || !saved.name || !Array.isArray(saved.lore)) return defaults();
+      const ench = Object.fromEntries(Object.entries(saved.ench || {}).filter(([id]) => Object.hasOwn(MC.ENCH_BY_ID, id)));
+      return { ...defaults(), ...saved, name: newLine(saved.name), lore: saved.lore.map(newLine), ench };
+    } catch { return defaults(); }
+  }
+  function save() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* private mode: just don't remember */ }
+  }
+  let state = load();
+
+  // ---- Line editor -----------------------------------------------------------
+  const FORMATS = [
+    ['bold', 'B', 'Bold'], ['italic', 'I', 'Italic'], ['underlined', 'U', 'Underline'],
+    ['strikethrough', 'S', 'Strikethrough'], ['obfuscated', '?!', 'Scrambled (obfuscated)'],
+  ];
+  const cssGradient = colors => (colors.length > 1 ? `linear-gradient(90deg, ${colors.join(', ')})` : colors[0]);
+
+  function lineEditor(line, { label, placeholder, defaultLabel, defaultColor, collapsible, actions }) {
+    const panel = h('div', { class: 'color-panel' });
+    let brush = '#FF5555';
+    const changed = () => { updateChip(); refresh(); };
+
+    const chip = h('i');
+    const updateChip = () => {
+      const colors = Command.letterColors(line).filter(Boolean);
+      chip.style.background = line.mode === 'gradient' ? cssGradient(line.stops)
+        : line.mode === 'solid' ? line.solid : colors.length ? cssGradient(colors) : defaultColor();
+    };
+
+    const text = h('input', {
+      type: 'text', value: line.text, placeholder, 'aria-label': label, autocomplete: 'off',
+      oninput: () => { line.text = text.value; if (line.mode === 'letters') drawPanel(); changed(); },
+    });
+
+    const formats = h('div', { class: 'formats', role: 'group', 'aria-label': 'Text style' }, ...FORMATS.map(([key, glyph, name]) => {
+      const b = h('button', {
+        type: 'button', class: `toggle f-${key}`, title: name, 'aria-label': name, 'aria-pressed': line[key],
+        onclick: () => { line[key] = !line[key]; b.setAttribute('aria-pressed', line[key]); refresh(); },
+      }, glyph);
+      return b;
+    }));
+
+    const modes = h('div', { class: 'modes', role: 'group', 'aria-label': 'Color type' });
+    [['gradient', 'Gradient'], ['solid', 'One color'], ['letters', 'Per letter'], ['none', defaultLabel]].forEach(([mode, name]) => {
+      modes.append(h('button', {
+        type: 'button', class: 'toggle', 'data-mode': mode,
+        onclick: () => {
+          // Start hand-painting from whatever is on screen now.
+          if (mode === 'letters' && line.mode !== 'letters') line.letters = Command.letterColors(line).map(c => c || defaultColor());
+          line.mode = mode;
+          drawPanel(); changed();
+        },
+      }, name));
+    });
+
+    // Swatches + picker + hex box, used for both a single color and the brush.
+    function colorPicker(get, set) {
+      const swatches = Object.entries(MC.COLORS).map(([name, hex]) => h('button', {
+        type: 'button', class: 'swatch', style: `background:${hex}`, title: MC.titleCase(name), 'aria-label': MC.titleCase(name),
+        onclick: () => pick(hex),
+      }));
+      const picker = h('input', { type: 'color', 'aria-label': 'Pick any color', oninput: () => pick(picker.value.toUpperCase()) });
+      const hex = h('input', {
+        type: 'text', class: 'hex', maxLength: 7, spellcheck: false, 'aria-label': 'Hex color',
+        oninput: () => {
+          const m = /^#?([0-9a-f]{6})$/i.exec(hex.value.trim());
+          hex.setAttribute('aria-invalid', !m);
+          if (m) pick(`#${m[1].toUpperCase()}`, true);
+        },
+        onblur: () => sync(),
+      });
+      function sync(typing) {
+        picker.value = get().toLowerCase();
+        if (!typing) { hex.value = get(); hex.setAttribute('aria-invalid', false); }
+        swatches.forEach((s, i) => s.setAttribute('aria-pressed', Object.values(MC.COLORS)[i] === get()));
+      }
+      function pick(color, typing) { set(color); sync(typing); }
+      sync();
+      return [h('div', { class: 'swatches' }, ...swatches), h('div', { class: 'row' }, picker, hex)];
+    }
+
+    function gradientPanel() {
+      const bar = h('div', { class: 'bar', style: `background:${cssGradient(line.stops)}` });
+      const stops = line.stops.map((c, i) => {
+        const input = h('input', {
+          type: 'color', value: c.toLowerCase(), 'aria-label': `Gradient color ${i + 1}`,
+          oninput: () => { line.stops[i] = input.value.toUpperCase(); bar.style.background = cssGradient(line.stops); changed(); },
+        });
+        const wrap = h('div', { class: 'stop' }, input);
+        if (line.stops.length > 2) {
+          wrap.append(h('button', {
+            type: 'button', class: 'btn', 'aria-label': `Remove color ${i + 1}`,
+            onclick: () => { line.stops.splice(i, 1); drawPanel(); changed(); },
+          }, '×'));
+        }
+        return wrap;
+      });
+      const controls = h('div', { class: 'row' }, ...stops,
+        h('button', { type: 'button', class: 'btn', disabled: line.stops.length >= 10, onclick: () => { line.stops.push(line.stops.at(-1)); drawPanel(); changed(); } }, 'Add color'),
+        h('button', { type: 'button', class: 'btn', onclick: () => { line.stops.reverse(); drawPanel(); changed(); } }, 'Reverse'));
+      const presets = h('div', { class: 'row' }, ...Object.entries(MC.GRADIENTS).map(([name, colors]) => h('button', {
+        type: 'button', class: 'btn small preset', onclick: () => { line.stops = [...colors]; drawPanel(); changed(); },
+      }, h('i', { style: `background:${cssGradient(colors)}` }), name)));
+      return [bar, controls, presets];
+    }
+
+    function lettersPanel() {
+      const chars = Command.letters(line.text);
+      if (!chars.length) return [h('p', { class: 'hint' }, 'Type some text first, then color each letter here.')];
+      line.letters = Command.letterColors(line); // fill in colors for newly typed letters
+      const paint = tile => {
+        const i = Number(tile.dataset.i);
+        if (line.letters[i] === brush) return;
+        line.letters[i] = brush; tile.style.color = brush; changed();
+      };
+      const tiles = h('div', {
+        class: 'tiles', role: 'group', 'aria-label': 'Letters',
+        onpointermove: e => {
+          if (!e.buttons) return;
+          const tile = document.elementFromPoint(e.clientX, e.clientY)?.closest('.tile');
+          if (tile && tiles.contains(tile)) paint(tile);
+        },
+      }, ...chars.map((ch, i) => h('button', {
+        type: 'button', class: 'tile', 'data-i': i, style: `color:${line.letters[i]}`, 'aria-label': `Color “${ch}”, letter ${i + 1}`,
+        onpointerdown: e => paint(e.currentTarget), onclick: e => paint(e.currentTarget),
+      }, ch === ' ' ? '\u00A0' : ch)));
+      return [h('p', { class: 'hint' }, 'Pick a color, then click or drag across letters.'), tiles, ...colorPicker(() => brush, c => { brush = c; })];
+    }
+
+    function drawPanel() {
+      modes.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === line.mode));
+      const body = line.mode === 'gradient' ? gradientPanel()
+        : line.mode === 'letters' ? lettersPanel()
+        : line.mode === 'solid' ? colorPicker(() => line.solid, c => { line.solid = c; changed(); }) : [];
+      panel.replaceChildren(modes, ...body);
+    }
+    drawPanel(); updateChip();
+
+    const tools = h('div', { class: 'row' }, formats);
+    if (collapsible) {
+      panel.hidden = true;
+      const toggle = h('button', {
+        type: 'button', class: 'btn color-btn', 'aria-expanded': false,
+        onclick: () => { panel.hidden = !panel.hidden; toggle.setAttribute('aria-expanded', !panel.hidden); },
+      }, chip, 'Color');
+      tools.append(toggle);
+    }
+    if (actions) tools.append(h('div', { class: 'push' }, ...actions));
+    return h('div', { class: 'line' }, text, tools, panel);
+  }
+
+  function drawName() {
+    $('name-editor').replaceChildren(lineEditor(state.name, {
+      label: 'Item name', placeholder: 'Leave empty to keep the normal name', defaultLabel: 'Rarity color',
+      defaultColor: () => MC.RARITY_COLORS[Command.effectiveRarity(state)],
+    }));
+  }
+
+  function drawLore() {
+    $('lore-editor').replaceChildren(...state.lore.map((line, i) => lineEditor(line, {
+      label: `Lore line ${i + 1}`, placeholder: 'Blank line', defaultLabel: 'Game default', collapsible: true,
+      defaultColor: () => MC.COLORS.dark_purple,
+      actions: [
+        h('button', { type: 'button', class: 'btn', disabled: i === 0, 'aria-label': `Move line ${i + 1} up`, onclick: () => moveLore(i) }, '↑'),
+        h('button', { type: 'button', class: 'btn', 'aria-label': `Remove line ${i + 1}`, onclick: () => { state.lore.splice(i, 1); drawLore(); refresh(); $('add-lore').focus(); } }, 'Remove'),
+      ],
+    })));
+  }
+  function moveLore(i) {
+    [state.lore[i - 1], state.lore[i]] = [state.lore[i], state.lore[i - 1]];
+    drawLore(); refresh();
+    $('lore-editor').children[i - 1].querySelector('input').focus();
+  }
+
+  // ---- Enchantments ------------------------------------------------------------
+  const enchRows = {};
+  function buildEnchantments() {
+    MC.ENCHANTMENTS.forEach(e => {
+      const set = level => {
+        if (level > 0) state.ench[e.id] = Math.min(255, Math.floor(level)); else delete state.ench[e.id];
+        syncEnchantments(); refresh();
+      };
+      const box = h('input', { type: 'checkbox', onchange: () => set(box.checked ? e.max : 0) });
+      const level = h('input', {
+        type: 'number', min: 1, max: 255, 'aria-label': `${e.label} level`,
+        oninput: () => { if (level.valueAsNumber >= 1) set(level.valueAsNumber); },
+        onblur: () => syncEnchantments(),
+      });
+      const step = (d, name) => h('button', {
+        type: 'button', class: 'btn', 'aria-label': `${name} ${e.label}`,
+        onclick: () => set(Math.max(1, (state.ench[e.id] || 1) + d)),
+      }, d > 0 ? '+' : '−');
+      const row = h('li', { class: 'ench' }, h('label', { class: 'check' }, box, h('span', {}, e.label)),
+        h('div', { class: 'stepper' }, step(-1, 'Lower'), level, step(1, 'Raise')));
+      enchRows[e.id] = { row, box, level };
+      $('ench-list').append(row);
+    });
+  }
+  function syncEnchantments() {
+    const type = MC.itemType(Command.cleanItem(state.item));
+    const anyFit = MC.ENCHANTMENTS.some(e => MC.fits(e, type));
+    $('show-all').closest('label').hidden = !anyFit || type === 'book';
+    MC.ENCHANTMENTS.forEach(e => {
+      const { row, box, level } = enchRows[e.id];
+      const value = state.ench[e.id] || 0;
+      row.hidden = !(state.showAll || !anyFit || value || MC.fits(e, type));
+      row.classList.toggle('on', value > 0);
+      box.checked = value > 0;
+      if (value && level.valueAsNumber !== value) level.value = value;
+    });
+
+    const active = Command.activeEnchantments(state);
+    const label = id => MC.ENCH_BY_ID[id].label;
+    const notes = [];
+    const clash = MC.conflicts(active);
+    if (clash.length) notes.push(`${clash.map(p => p.map(label).join(' + ')).join(', ')} can’t be combined in survival, but /give allows it.`);
+    if (active.some(id => state.ench[id] > 10)) notes.push('The game has no numerals above X, so higher levels show as raw text like the preview.');
+    $('ench-note').textContent = notes.join(' ');
+    $('ench-note').hidden = !notes.length;
+  }
+
+  // ---- Preview -------------------------------------------------------------------
+  const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+  const shadow = hex => `#${[1, 3, 5].map(i => Math.floor(parseInt(hex.slice(i, i + 2), 16) / 4).toString(16).padStart(2, '0')).join('')}`;
+  const styled = (text, color, format = {}) => {
+    const classes = ['bold', 'italic', 'underlined', 'strikethrough', 'obfuscated'].filter(f => format[f]);
+    return h('span', { class: classes.join(' '), style: `--c:${color};--s:${shadow(color)}` }, text);
+  };
+  const styledLine = (line, fallback) => Command.runs(line).map(r => styled(r.text, r.color || fallback, line));
+
+  function enchantmentText(id) {
+    const e = MC.ENCH_BY_ID[id], level = state.ench[id];
+    if (level === 1 && e.max === 1) return e.label;
+    return `${e.label} ${ROMAN[level] || `enchantment.level.${level}`}`;
+  }
+
+  function drawPreview() {
+    const item = Command.cleanItem(state.item);
+    const itemName = MC.titleCase(item.replace(/^.*:/, '')) || 'Item';
+    const rarityColor = MC.RARITY_COLORS[Command.effectiveRarity(state)];
+    const name = () => (state.name.text ? styledLine(state.name, rarityColor) : [styled(itemName, rarityColor)]);
+    const ench = Command.activeEnchantments(state);
+
+    const tip = $('tooltip');
+    tip.replaceChildren(
+      h('div', {}, ...name()),
+      ...ench.map(id => h('div', {}, styled(enchantmentText(id), MC.ENCH_BY_ID[id].curse ? MC.COLORS.red : MC.COLORS.gray))),
+      ...state.lore.map(l => h('div', {}, ...styledLine(l, MC.COLORS.dark_purple))),
+    );
+    tip.setAttribute('aria-label', `Tooltip: ${[state.name.text || itemName, ...ench.map(enchantmentText), ...state.lore.map(l => l.text)].join('. ')}`);
+
+    const player = /^\w+$/.test(state.target.trim()) ? state.target.trim() : 'Steve';
+    const bracket = t => styled(t, rarityColor, { italic: !!state.name.text });
+    $('chat').replaceChildren(styled(`Gave ${state.count || 1} `, '#FFFFFF'), bracket('['), ...name(), bracket(']'), styled(` to ${player}`, '#FFFFFF'));
+
+    const image = Sprites.draw(item);
+    const glint = item === 'enchanted_book' || (ench.length > 0);
+    const slot = $('slot');
+    const key = `${item}|${glint}`;
+    if (slot.dataset.key !== key) { // don't restart the glint animation on every keystroke
+      slot.dataset.key = key;
+      slot.replaceChildren(image ? h('div', { class: `sprite${glint ? ' glint' : ''}`, style: `--img:url(${image})` })
+        : itemName.split(' ').map(w => w[0]).join('').slice(0, 3).toUpperCase());
+    }
+    fitTooltip();
+  }
+
+  // Use the largest pixel size that fits, like the game's GUI scale. Past that it scrolls.
+  function fitTooltip() {
+    const stage = document.querySelector('.stage');
+    const room = document.querySelector('.tip-scroll');
+    for (const px of window.innerWidth > 900 ? [3, 2.5, 2, 1.5] : [2, 1.5]) {
+      stage.style.setProperty('--px', `${px}px`);
+      if ($('tooltip').offsetWidth + 2 * px <= room.parentElement.clientWidth - room.offsetLeft) break;
+    }
+  }
+
+  const SCRAMBLE = 'ABCDEFGHJKLMNOPQRSTUVWXYZabcdeghjkmnopqrsuvwxyz0123456789#$%&?';
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    setInterval(() => document.querySelectorAll('.mc .obfuscated').forEach(el => {
+      el.textContent = Array.from(el.textContent, c => (c === ' ' ? c : SCRAMBLE[Math.random() * SCRAMBLE.length | 0])).join('');
+    }), 60);
+  }
+
+  // ---- Command ---------------------------------------------------------------------
+  function drawCommand() {
+    const command = Command.build(state);
+    const length = command.length;
+    $('command').textContent = command;
+    $('length').textContent = `${length.toLocaleString()} characters`;
+
+    const notes = [];
+    const note = (bad, ...content) => notes.push(h('p', { class: bad ? 'note bad' : 'note' }, ...content));
+    Command.problems(state).forEach(p => note(true, p));
+    if (length > Command.BLOCK_LIMIT) note(true, `Too long even for a command block, which holds ${Command.BLOCK_LIMIT.toLocaleString()} characters.`);
+    else if (length > Command.CHAT_LIMIT) {
+      const shorter = state.short ? length : Command.build(state, true).length;
+      if (shorter <= Command.CHAT_LIMIT) note(false, `Chat only takes ${Command.CHAT_LIMIT} characters. Turn on Shorten to get this down to ${shorter}, or use a command block.`);
+      else {
+        note(false, `Too long for chat, which takes ${Command.CHAT_LIMIT} characters. Paste it into a command block instead. To get one: `, h('code', {}, '/give @s command_block'));
+        if (/^@s/.test(state.target.trim())) note(true, '@s doesn’t work in a command block. Use @p or a player name.');
+      }
+    }
+    const box = $('command-notes');
+    const next = h('div', {}, ...notes);
+    if (box.innerHTML !== next.innerHTML) box.replaceChildren(...next.childNodes);
+  }
+
+  async function copy() {
+    const button = $('copy');
+    const command = $('command').textContent;
+    let ok = true;
+    try { await navigator.clipboard.writeText(command); } catch {
+      getSelection().selectAllChildren($('command'));
+      ok = document.execCommand('copy');
+    }
+    button.textContent = ok ? 'Copied' : 'Press Ctrl+C to copy';
+    clearTimeout(copy.timer);
+    copy.timer = setTimeout(() => { button.textContent = 'Copy command'; }, 1800);
+  }
+
+  function refresh() { drawPreview(); drawCommand(); save(); }
+
+  // ---- Wiring ------------------------------------------------------------------------
+  function drawAll() {
+    for (const id of ['item', 'target', 'count', 'rarity', 'version']) $(id).value = state[id];
+    $('short').checked = state.short;
+    $('show-all').checked = state.showAll;
+    drawName(); drawLore(); syncEnchantments(); refresh();
+  }
+
+  $('items').append(...MC.ITEMS.map(id => h('option', { value: id }, MC.titleCase(id))));
+  $('item').addEventListener('input', e => { state.item = e.target.value; syncEnchantments(); refresh(); });
+  $('target').addEventListener('input', e => { state.target = e.target.value; refresh(); });
+  $('count').addEventListener('input', e => { state.count = Number(e.target.value); refresh(); });
+  $('rarity').addEventListener('change', e => { state.rarity = e.target.value; refresh(); });
+  $('version').addEventListener('change', e => { state.version = e.target.value; refresh(); });
+  $('short').addEventListener('change', e => { state.short = e.target.checked; refresh(); });
+  $('show-all').addEventListener('change', e => { state.showAll = e.target.checked; syncEnchantments(); });
+  $('show-all').addEventListener('change', save);
+  $('clear-ench').addEventListener('click', () => { state.ench = {}; syncEnchantments(); refresh(); });
+  $('add-lore').addEventListener('click', () => {
+    const { text, letters, ...style } = state.lore.at(-1) || { italic: true };
+    state.lore.push(newLine(structuredClone(style)));
+    drawLore(); refresh();
+    $('lore-editor').lastElementChild.querySelector('input').focus();
+  });
+  $('copy').addEventListener('click', copy);
+  $('reset').addEventListener('click', () => {
+    if (confirm('Clear everything and go back to the example sword?')) { state = defaults(); drawAll(); }
+  });
+  window.addEventListener('resize', fitTooltip);
+  document.fonts?.ready.then(fitTooltip);
+
+  Sprites.landscape($('landscape'));
+  buildEnchantments();
+  drawAll();
+})();
