@@ -361,6 +361,7 @@
     return `${e.label} ${ROMAN[level] || `enchantment.level.${level}`}`;
   }
 
+  const icons = new Set(MC.ITEMS);
   function drawPreview() {
     const item = Command.cleanItem(state.item);
     const itemName = MC.titleCase(item.replace(/^.*:/, '')) || 'Item';
@@ -380,13 +381,13 @@
     const bracket = t => styled(t, rarityColor, state.name.text ? ['italic'] : []);
     $('chat').replaceChildren(styled(`Gave ${state.count || 1} `, '#FFFFFF'), bracket('['), ...name(), bracket(']'), styled(` to ${player}`, '#FFFFFF'));
 
-    const image = Sprites.draw(item);
-    const glint = item === 'enchanted_book' || (ench.length > 0);
+    const image = icons.has(item) && `assets/faithful/item/${item}.png`;
+    const glint = ench.length > 0 || MC.ALWAYS_GLINT.has(item);
     const slot = $('slot');
     const key = `${item}|${glint}`;
     if (slot.dataset.key !== key) { // don't restart the glint animation on every keystroke
       slot.dataset.key = key;
-      slot.replaceChildren(image ? h('div', { class: `sprite${glint ? ' glint' : ''}`, style: `--img:url(${image})` })
+      slot.replaceChildren(image ? h('div', { class: `sprite${glint ? ' glint' : ''}`, style: `--img:url(${new URL(image, document.baseURI)})` })
         : itemName.split(' ').map(w => w[0]).join('').slice(0, 3).toUpperCase());
     }
     fitTooltip();
@@ -483,7 +484,7 @@
   window.addEventListener('resize', fitTooltip);
   document.fonts?.ready.then(fitTooltip);
 
-  Sprites.landscape($('landscape'));
+  drawLandscape($('landscape'));
   buildEnchantments();
   drawAll();
 })();

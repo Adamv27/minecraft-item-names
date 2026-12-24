@@ -24,29 +24,9 @@ const MC = (() => {
   };
 
   // ---- Items -------------------------------------------------------------
-  const tiers = ['wooden', 'stone', 'copper', 'iron', 'golden', 'diamond', 'netherite'];
-  const armorTiers = ['leather', 'chainmail', 'copper', 'iron', 'golden', 'diamond', 'netherite'];
-  const cross = (list, kinds) => kinds.flatMap(k => list.map(t => `${t}_${k}`));
-  const ITEMS = [
-    ...cross(tiers, ['sword', 'axe', 'pickaxe', 'shovel', 'hoe', 'spear']),
-    ...cross(armorTiers, ['helmet', 'chestplate', 'leggings', 'boots']),
-    'turtle_helmet', 'bow', 'crossbow', 'trident', 'mace', 'shield', 'elytra', 'fishing_rod',
-    'shears', 'brush', 'flint_and_steel', 'carrot_on_a_stick', 'warped_fungus_on_a_stick',
-    'enchanted_book', 'book', 'written_book', 'writable_book', 'paper', 'name_tag', 'stick',
-    'blaze_rod', 'breeze_rod', 'bone', 'feather', 'arrow', 'spectral_arrow', 'totem_of_undying',
-    'nether_star', 'ender_pearl', 'ender_eye', 'heart_of_the_sea', 'echo_shard', 'amethyst_shard',
-    'diamond', 'emerald', 'gold_ingot', 'iron_ingot', 'copper_ingot', 'netherite_ingot',
-    'netherite_scrap', 'gold_nugget', 'coal', 'redstone', 'lapis_lazuli', 'quartz', 'apple',
-    'golden_apple', 'enchanted_golden_apple', 'golden_carrot', 'bread', 'cookie', 'cake', 'potion',
-    'splash_potion', 'experience_bottle', 'honey_bottle', 'bucket', 'water_bucket', 'lava_bucket',
-    'compass', 'recovery_compass', 'clock', 'spyglass', 'map', 'bundle', 'saddle', 'lead',
-    'goat_horn', 'firework_rocket', 'wind_charge', 'snowball', 'egg', 'player_head', 'zombie_head',
-    'skeleton_skull', 'wither_skeleton_skull', 'creeper_head', 'piglin_head', 'dragon_head',
-    'carved_pumpkin', 'dragon_egg', 'beacon', 'conduit', 'tnt', 'chest', 'ender_chest',
-    'shulker_box', 'crafting_table', 'anvil', 'enchanting_table', 'bell', 'lantern', 'torch',
-    'diamond_block', 'gold_block', 'emerald_block', 'netherite_block', 'grass_block', 'obsidian',
-    'command_block', 'barrier', 'light', 'debug_stick',
-  ];
+  const ITEMS = ITEM_IDS; // from items.js
+  // These shimmer in game even without enchantments.
+  const ALWAYS_GLINT = new Set(['enchanted_book', 'enchanted_golden_apple', 'nether_star', 'experience_bottle', 'written_book', 'end_crystal', 'debug_stick']);
 
   const SUFFIX_TYPES = ['sword', 'pickaxe', 'axe', 'shovel', 'hoe', 'spear', 'helmet', 'chestplate', 'leggings', 'boots'];
   const EXACT_TYPES = {
@@ -143,5 +123,5 @@ const MC = (() => {
     return id.split('_').map((w, i) => (i && small.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
   }
 
-  return { COLORS, RARITY_COLORS, ITEM_RARITY, GRADIENTS, ITEMS, itemType, ENCHANTMENTS, ENCH_BY_ID, TOOLTIP_ORDER, conflicts, fits, titleCase };
+  return { COLORS, RARITY_COLORS, ITEM_RARITY, GRADIENTS, ITEMS, ALWAYS_GLINT, itemType, ENCHANTMENTS, ENCH_BY_ID, TOOLTIP_ORDER, conflicts, fits, titleCase };
 })();
